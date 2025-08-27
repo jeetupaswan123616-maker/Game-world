@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Tap the Circle - छोटा गेम</title>
+<style>
+  html,body{height:100%;margin:0;font-family:Arial,Helvetica,sans-serif;background:#111;color:#fff;display:flex;align-items:center;justify-content:center}
+  #gameWrap{width:100%;max-width:480px;margin:20px;padding:16px;background:#0f1720;border-radius:12px;box-shadow:0 6px 18px rgba(0,0,0,.6)}
+  canvas{background:#071122;border-radius:8px;display:block;width:100%;height:60vh}
+  .hud{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+  button{padding:8px 12px;border-radius:8px;border:none;background:#06b6d4;color:#022c34;font-weight:700}
+  .info{font-size:14px;opacity:.9}
+</style>
+</head>
+<body>
+  <div id="gameWrap">
+    <h2 style="margin:0 0 10px 0">Tap the Circle — Score जितना जल्दी हो सके!</h2>
+    <canvas id="c"></canvas>
+    <div class="hud">
+      <div class="info">Score: <span id="score">0</span></div>
+      <div class="info">Time: <span id="time">30</span>s</div>
+      <div>
+        <button id="startBtn">Start</button>
+        <button id="resetBtn">Reset</button>
+      </div>
+    </div>
+    <p style="font-size:13px;margin-top:8px;opacity:.9">टिप: मोबाइल पर circle टैप करो — जल्दी टैप करने पर छोटे circle ज़्यादा पॉइंट देता है।</p>
+  </div>
+
+<script>
+// Basic game variables
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const timeEl = document.getElementById('time');
+const startBtn = document.getElementById('startBtn');
+const resetBtn = document.getElementById('resetBtn');
+
+let width, height;
+function resize() {
+  // make canvas full width of container but keep resolution high
+  const rect = canvas.getBoundingClientRect();
+  width = rect.width;
+  height = Math.max(300, rect.height);
+  canvas.width = Math.floor(width * devicePixelRatio);
+  canvas.height = Math.floor(height * devicePixelRatio);
+  canvas.style.height = rect.height + 'px';
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Game state
+let score = 0;
+let timeLeft = 30; // seconds
+let running = false;
+let circle = null; // {x,y,r,color,appearAt}
+let timerInterval = null;
+let nextSpawnDelay = 0;
+
+// helpers
+function rand(min,max){ return Math.random()*(max-min)+min; }
+function newCircle(){
+  const r = rand(20,60); // radius - smaller = more points
+  const x = rand(r, width - r);
+  const y = rand(r, height - r - 20); // keep some space for hud
+  const color = `hsl(${Math.floor(rand(0,360))} 80% 55%)`;
+  const createdAt = Date.now();
+  circle = {x,y,r,color,createdAt};
+  // spawn next circle after small delay
+  nextSpawnDelay = rand(400, 1200);
+}
+function clearCircle(){ circle = null; }
+
+// draw loop
+function draw(){
+  ctx.clearRect(0,0,width,height);
+  // background subtle grid
+  ctx.fillStyle = '#071122';
+  ctx.fillRect(0,0,width,height);
+
+  // draw circle
+  if(circle){
+    // pulse effect based on time alive
+    const age = Date.now() - circle.createdAt;
+    const pulse = 1 + 0.06 * Math.sin(age / 120);
+    ctx.beginPath();
+    ctx.arc(circle.x, circle.y, circle.r * pulse, 0, Math.PI*2);
+    // gradient
+    const g = ctx.createRadialGradient(circle.x, circle.y, circle.r*0.2, circle.x, circle.y, circle.r*1.2);
+    g.addColorStop(0, circle.color);
+    g.addColorStop(1, 'rgba(0,0,0,0.25)');
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // outline
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.stroke();
+  }
+
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+// input handling (touch + mouse)
+function getEventPos(e){
+  if(e.touches && e.touches[0]) return {x: e.touches[0].clientX - canvas.getBoundingClientRect().left, y: e.touches[0].clientY - canvas.getBoundingClientRect().top};
+  return {x: e.clientX - canvas.getBoundingClientRect().left, y: e.clientY - canvas.getBoundingClientRect().top};
+}
+function onTap(e){
+  if(!running) return;
+  const p = getEventPos(e);
+  if(circle){
+    const dx = p.x - circle.x;
+    const dy = p.y - circle.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if(dist <= circle.r){
+      // hit!
+      // points: smaller circle -> more points
+      const points = Math.round( Math.max(1, Math.floor(100 / circle.r)) );
+      score += points;
+      scoreEl.textContent = score;
+      // small pop effect: clear and spawn new quickly
+      clearCircle();
+      // reduce next spawn delay a bit
+      nextSpawnDelay = 150;
+      e.preventDefault();
+    }
+  }
+}
+canvas.addEventListener('touchstart', onTap, {passive:false});
+canvas.addEventListener('mousedown', onTap);
+
+// game timer + spawn loop
+function startGame(){
+  if(running) return;
+  running = true;
+  score = 0; scoreEl.textContent = score;
+  timeLeft = 30; timeEl.textContent = timeLeft;
+  // spawn first circle quickly
+  newCircle();
+  // timer every 100ms to handle spawn and countdown
+  let last = Date.now();
+  timerInterval = setInterval(()=>{
+    const now = Date.now();
+    const dt = now - last; last = now;
+    // countdown
+    if(now % 1000 < 200) { /* noop - we update more smoothly below */ }
+    timeLeft = Math.max(0, timeLeft - dt/1000);
+    timeEl.textContent = Math.ceil(timeLeft);
+    // spawn logic
+    if(!circle){
+      nextSpawnDelay -= dt;
+      if(nextSpawnDelay <= 0) newCircle();
+    }
+    if(timeLeft <= 0){
+      endGame();
+    }
+  }, 60);
+  startBtn.disabled = true;
+}
+function endGame(){
+  running = false;
+  clearInterval(timerInterval);
+  timerInterval = null;
+  // show final popup (simple)
+  setTimeout(()=> alert('Game over! Score: ' + score), 50);
+  startBtn.disabled = false;
+}
+function resetGame(){
+  running = false;
+  clearInterval(timerInterval);
+  timerInterval = null;
+  score = 0; timeLeft = 30;
+  scoreEl.textContent = score;
+  timeEl.textContent = timeLeft;
+  clearCircle();
+  startBtn.disabled = false;
+}
+
+startBtn.addEventListener('click', startGame);
+resetBtn.addEventListener('click', resetGame);
+
+// initial spawn indicator (non-playing)
+setInterval(()=>{
+  // if not running and no circle, show a friendly hint circle
+  if(!running && !circle){
+    // tiny hint circle in center
+    circle = {x: width/2, y: height/2, r: 36, color: 'hsl(200 80% 60%)', createdAt: Date.now()};
+    setTimeout(()=>{ if(!running) clearCircle(); }, 900);
+  }
+}, 1200);
+
+</script>
+</body>
+</html>
